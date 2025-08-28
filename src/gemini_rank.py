@@ -52,19 +52,48 @@ Passages:
     
     try:
         response = model.generate_content(prompt)
-        ranking = json.loads(response.text.strip())
+        
+        # Check if response is valid
+        if not response or not response.text:
+            print("Warning: Empty response from Gemini API, using original order")
+            return list(range(len(passages)))
+        
+        response_text = response.text.strip()
+        
+        # Check if response contains JSON
+        if not response_text or response_text == "":
+            print("Warning: Empty response text from Gemini API, using original order")
+            return list(range(len(passages)))
+        
+        # Try to extract JSON from response (sometimes Gemini adds extra text)
+        import re
+        json_match = re.search(r'\[.*?\]', response_text)
+        if json_match:
+            json_str = json_match.group(0)
+        else:
+            json_str = response_text
+        
+        ranking = json.loads(json_str)
+        
+        # Validate ranking is a list of numbers
+        if not isinstance(ranking, list) or not all(isinstance(x, int) for x in ranking):
+            print("Warning: Invalid ranking format from Gemini API, using original order")
+            return list(range(len(passages)))
         
         # Convert 1-indexed ranking to 0-indexed indices
         chosen_idx = [r - 1 for r in ranking if 1 <= r <= len(passages)]
         
         # Ensure we have all indices
         if len(chosen_idx) != len(passages):
-            chosen_idx = list(range(len(passages)))
+            print(f"Warning: Incomplete ranking ({len(chosen_idx)}/{len(passages)}), filling with original order")
+            missing_idx = [i for i in range(len(passages)) if i not in chosen_idx]
+            chosen_idx.extend(missing_idx)
             
-        return chosen_idx
+        return chosen_idx[:len(passages)]  # Ensure we don't exceed passage count
     
     except (json.JSONDecodeError, Exception) as e:
         print(f"Error in re-ranking: {e}")
+        print(f"Response text: {response.text[:200] if response and response.text else 'No response'}...")
         # Fallback to original order
         return list(range(len(passages)))
 
